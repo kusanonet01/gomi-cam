@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14523a">
+<title>ごみ調査カメラ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f3,#0d1411);--ink:light-dark(#15201a,#e6eee8);--mute:light-dark(#5d6b63,#9aaba1);--card:light-dark(#fff,#141e19);--line:light-dark(#dbe1da,#26332c);--field:#14523a;--accent:#ff5a2e;--chip:light-dark(#eef2ec,#1d2a23)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+h1{font-size:clamp(26px,6vw,40px);line-height:1.1;margin:0 0 6px;font-weight:800}h2{font-size:20px;margin:0 0 8px}
+.band{padding:clamp(18px,4vw,40px) max(5vw,14px)}.wrap{max-width:760px;margin:0 auto}
+.top{background:var(--field);color:#fff;padding-top:max(18px,env(safe-area-inset-top))}.top p{margin:0;opacity:.9}
+section{border-bottom:1px solid var(--line)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,select,input{font:inherit;font-size:16px;min-height:44px;border-radius:10px}
+button{border:0;background:var(--field);color:#fff;padding:0 18px;font-weight:600;cursor:pointer}
+button.alt{background:var(--accent)}button.ghost{background:var(--chip);color:var(--ink);font-weight:400}
+select,input{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+label.field{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
+.note{color:var(--mute);font-size:14px;margin:8px 0 0}
+.cam{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:3/4;max-height:68vh;margin:14px auto 0;width:100%}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.ov{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;flex-wrap:wrap;padding:10px}
+.ov span{background:rgba(0,0,0,.55);color:#fff;border-radius:99px;padding:4px 10px;font-size:14px;white-space:nowrap}.ov .bad{background:#c0392b}
+.idle{position:absolute;inset:0;display:grid;place-items:center;color:#cfd8d2;text-align:center;padding:24px}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}.flash.on{opacity:.55;transition:none}
+.go{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);min-width:180px;min-height:56px;border-radius:99px;font-size:18px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}td.n,th.n{text-align:right;white-space:nowrap}
+#lmap{height:340px;border-radius:14px;border:1px solid var(--line);margin-top:12px;z-index:0}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px;margin-top:12px}
+.thumbs div{position:relative}.thumbs img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block}
+.thumbs button{position:absolute;right:4px;top:4px;min-height:30px;width:30px;padding:0;border-radius:99px;background:rgba(0,0,0,.6);font-size:16px}
+.thumbs .ng{position:absolute;left:4px;bottom:4px;background:#c0392b;color:#fff;font-size:11px;border-radius:6px;padding:0 5px}
+.banner{background:#fff3c4;color:#4a3b00;padding:10px 14px;border-radius:10px;margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#15201a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:1000}#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<h1>ごみ調査カメラ</h1>
+<p>歩きながら歩道を自動撮影し、スマホのGPSで位置を記録します。撮った写真は「調査ファイル」に書き出して、Claudeの「ごみ発見アプリ」でAI解析します。</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+<div class="ctl">
+<label class="field">調査エリア <input id="area" value="渋谷駅" style="width:9em"></label>
+<label class="field">撮影 <select id="mode"><option value="dist">距離ごと</option><option value="time">時間ごと</option></select></label>
+<select id="every" aria-label="撮影間隔"></select>
+</div>
+<div class="cam"><video id="vid" playsinline muted autoplay></video>
+<div class="idle" id="idle">「撮影開始」を押すと、カメラと位置情報の許可を求められます。</div>
+<div class="ov" id="ov" hidden><span id="oN">0枚</span><span id="oD">0m</span><span id="oG">GPS待ち</span></div>
+<div class="flash" id="flash"></div>
+<button class="alt go" id="go">撮影開始</button></div>
+<p class="note" id="capNote">スマホを胸の高さで持ち、足元から前方5mほどの歩道が写る向きで歩きます。撮影中は画面を消さないでください（他のアプリに切り替えると止まり、戻ると再開します）。</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>撮影したもの</h2>
+<table><thead><tr><th>エリア</th><th class="n">写真</th><th class="n">位置なし</th><th class="n">距離</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<div id="lmap"></div>
+<details style="margin-top:12px"><summary>写真を確認・削除する</summary><div class="thumbs" id="thumbs"></div></details>
+</div></section>
+
+<section class="band" style="border:0"><div class="wrap">
+<h2>Claudeで解析する</h2>
+<p class="note" style="margin-top:0">エリアを選んで調査ファイルを保存し、Claudeの「ごみ発見アプリ」の「調査ファイルを取り込む」から読み込みます。1ファイル100枚程度までがおすすめです。</p>
+<div class="ctl" style="margin-top:12px"><label class="field">エリア <select id="eArea"></select></label><button id="exp">調査ファイルを保存</button></div>
+<div class="ctl" style="margin-top:16px"><button class="ghost" id="reset">撮影データを全部消す</button></div>
+<div id="confirm" class="banner" hidden>この端末の写真とルートをすべて消します。元に戻せません。<button class="alt" id="yes">消す</button><button class="ghost" id="no">やめる</button></div>
+<p class="note">データはこの端末のブラウザ内だけに保存され、どこにも送信されません。背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></p>
+</div></section>
+<div id="toast" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dLa=(b.lat-a.lat)*r,dLo=(b.lng-a.lng)*r;const h=Math.sin(dLa/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),Math.max(2800,m.length*90))};
+const ls={get:(k,d)=>{try{const v=localStorage.getItem('gcam_'+k);return v==null?d:v}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem('gcam_'+k,v)}catch(e){}}};
+const DB=new Promise((ok,ng)=>{const r=indexedDB.open('gomi-cam',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('shots',{keyPath:'id'});d.createObjectStore('track',{autoIncrement:true})};r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
+async function tx(st,mode,fn){const d=await DB;return new Promise((ok,ng)=>{const t=d.transaction(st,mode),q=fn(t.objectStore(st));t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>ng(t.error)})}
+const idb={put:(st,v)=>tx(st,'readwrite',s=>s.put(v)).catch(()=>toast('保存できませんでした（容量不足の可能性）')),all:st=>tx(st,'readonly',s=>s.getAll()),del:(st,k)=>tx(st,'readwrite',s=>s.delete(k)),clear:st=>tx(st,'readwrite',s=>s.clear())};
+
+let shots=[],track=[],area=ls.get('area','渋谷駅');const urls=new Map();const urlOf=s=>{if(!urls.has(s.id))urls.set(s.id,URL.createObjectURL(s.blob));return urls.get(s.id)};
+const cap={on:false,stream:null,watch:null,timer:null,last:null,pos:null,prev:null,n:0,dist:0,wake:null,busy:false};
+
+function fillEvery(){const m=$('#mode').value,opts=m==='dist'?[3,5,8,10,15,20]:[2,3,4,5,8,10],cur=+ls.get('every_'+m,m==='dist'?5:4);
+$('#every').innerHTML=opts.map(v=>`<option value="${v}"${v===cur?' selected':''}>${v}${m==='dist'?'m':'秒'}ごと</option>`).join('')}
+async function openCam(){cap.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$('#vid');v.srcObject=cap.stream;await v.play().catch(()=>{})}
+async function start(){if(!navigator.mediaDevices||!navigator.geolocation){toast('カメラか位置情報が使えません（https のページで開いてください）');return}
+try{await openCam()}catch(e){toast('カメラを使えません。設定 → Safari → カメラ を「許可」にしてください');return}
+cap.on=true;cap.n=0;cap.dist=0;cap.last=null;cap.prev=null;$('#idle').hidden=true;$('#ov').hidden=false;$('#go').textContent='撮影終了';$('#go').classList.remove('alt');
+cap.watch=navigator.geolocation.watchPosition(onPos,e=>{const g=$('#oG');g.textContent=e.code===1?'位置情報が許可されていません':'位置を取得できません';g.className='bad'},{enableHighAccuracy:true,maximumAge:0,timeout:30000});
+try{cap.wake=await navigator.wakeLock.request('screen')}catch(e){}
+if($('#mode').value==='time')cap.timer=setInterval(()=>shoot(),+$('#every').value*1000);upd()}
+function stop(){cap.on=false;if(cap.stream)cap.stream.getTracks().forEach(t=>t.stop());cap.stream=null;if(cap.watch!=null)navigator.geolocation.clearWatch(cap.watch);clearInterval(cap.timer);try{cap.wake&&cap.wake.release()}catch(e){}
+$('#vid').srcObject=null;$('#idle').hidden=false;$('#idle').textContent=`${cap.n}枚撮影、${Math.round(cap.dist)}m 歩きました。下の「調査ファイルを保存」へ進んでください。`;$('#ov').hidden=true;$('#go').textContent='撮影開始';$('#go').classList.add('alt');render()}
+function upd(){$('#oN').textContent=cap.n+'枚';$('#oD').textContent=Math.round(cap.dist)+'m'}
+function onPos(p){const pt={t:p.timestamp||Date.now(),lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)};cap.pos=pt;
+const g=$('#oG');g.textContent=`GPS ±${pt.acc}m`;g.className=pt.acc>30?'bad':'';if(pt.acc>40)return;
+if(cap.prev){const d=hav(cap.prev,pt);if(d<1.5)return;if(d<200)cap.dist+=d}cap.prev=pt;const tp={t:pt.t,lat:pt.lat,lng:pt.lng,area};track.push(tp);idb.put('track',tp);upd();
+if($('#mode').value==='dist'&&(!cap.last||hav(cap.last,pt)>=+$('#every').value))shoot(pt)}
+async function shoot(pt){if(cap.busy||!cap.on)return;const v=$('#vid');if(!v.videoWidth)return;cap.busy=true;pt=pt||cap.pos;
+try{const k=Math.min(1,1024/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));if(blob){const fresh=pt&&Date.now()-pt.t<15000;
+const s={id:'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),t:Date.now(),lat:fresh?pt.lat:null,lng:fresh?pt.lng:null,acc:fresh?pt.acc:null,area,blob};
+shots.push(s);idb.put('shots',s);cap.last=pt;cap.n++;upd();const f=$('#flash');f.classList.add('on');setTimeout(()=>f.classList.remove('on'),60)}}finally{cap.busy=false}}
+document.addEventListener('visibilitychange',async()=>{if(document.hidden||!cap.on)return;try{cap.wake=await navigator.wakeLock.request('screen')}catch(e){}
+if(!cap.stream||cap.stream.getVideoTracks().every(t=>t.readyState==='ended')){try{await openCam();toast('撮影を再開しました')}catch(e){toast('カメラを再開できませんでした')}}});
+
+const areas=()=>[...new Set(shots.map(s=>s.area))];
+function lenOf(a){const tr=track.filter(p=>p.area===a);let L=0;for(let i=1;i<tr.length;i++){const d=hav(tr[i-1],tr[i]);if(d<200)L+=d}return L}
+let map=null,lay=null;
+function render(){const as=areas();
+$('#rows').innerHTML=as.map(a=>{const ss=shots.filter(s=>s.area===a);return `<tr><td>${esc(a)}</td><td class="n">${ss.length}枚</td><td class="n">${ss.filter(s=>s.lat==null).length}</td><td class="n">${Math.round(lenOf(a))}m</td><td class="n"><button class="ghost" data-del="${esc(a)}" style="min-height:36px;font-size:14px">削除</button></td></tr>`}).join('')||'<tr><td colspan="5" class="note">まだ撮影していません。</td></tr>';
+const cur=$('#eArea').value;$('#eArea').innerHTML=as.map(a=>`<option${a===cur?' selected':''}>${esc(a)}</option>`).join('');$('#exp').disabled=!as.length;
+$('#thumbs').innerHTML=[...shots].reverse().slice(0,300).map(s=>`<div><img src="${urlOf(s)}" alt="" loading="lazy">${s.lat==null?'<span class="ng">位置なし</span>':''}<button data-id="${s.id}" aria-label="削除">×</button></div>`).join('');
+if(window.L){if(!map){map=L.map('lmap').setView([35.6595,139.7005],16);L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:'地理院タイル'}).addTo(map);lay=L.layerGroup().addTo(map)}
+lay.clearLayers();let seg=[];const segs=[];track.forEach((p,i)=>{if(i&&hav(track[i-1],p)>200){segs.push(seg);seg=[]}seg.push([p.lat,p.lng])});segs.push(seg);
+segs.filter(s=>s.length>1).forEach(s=>L.polyline(s,{color:'#14523a',weight:4,opacity:.5}).addTo(lay));
+shots.filter(s=>s.lat!=null).forEach(s=>L.circleMarker([s.lat,s.lng],{radius:4,color:'#ff5a2e',weight:1,fillOpacity:.8}).addTo(lay));
+const all=[...track.map(p=>[p.lat,p.lng]),...shots.filter(s=>s.lat!=null).map(s=>[s.lat,s.lng])];if(all.length)map.fitBounds(all,{padding:[24,24],maxZoom:18})}}
+
+const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+async function exportArea(){const a=$('#eArea').value,ss=shots.filter(s=>s.area===a);if(!ss.length)return;$('#exp').disabled=true;$('#exp').textContent='作成中…';
+try{const recs=[];for(const s of ss)recs.push({id:s.id,t:s.t,lat:s.lat,lng:s.lng,acc:s.acc,area:s.area,img:await b64(s.blob)});
+const data=JSON.stringify({format:'gomi-survey',v:1,exported:new Date().toISOString(),area:a,records:recs,track:track.filter(p=>p.area===a)});
+const d=new Date(),name=`gomi_${a.replace(/[\\/:*?"<>|\s]/g,'_')}_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
+const file=new File([data],name,{type:'application/json'});
+if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});toast('共有メニューで「"ファイル"に保存」を選んでください')}catch(e){if(e.name!=='AbortError')dl(file)}}else dl(file)}
+finally{$('#exp').disabled=false;$('#exp').textContent='調査ファイルを保存'}}
+function dl(file){const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);toast('保存しました（「ファイル」アプリのダウンロードに入ります）')}
+
+$('#go').addEventListener('click',()=>cap.on?stop():start());
+$('#mode').addEventListener('change',()=>{fillEvery();ls.set('mode',$('#mode').value)});
+$('#every').addEventListener('change',()=>{ls.set('every_'+$('#mode').value,$('#every').value);if(cap.on&&$('#mode').value==='time'){clearInterval(cap.timer);cap.timer=setInterval(()=>shoot(),+$('#every').value*1000)}});
+$('#area').addEventListener('change',e=>{area=e.target.value.trim()||'未設定';ls.set('area',area)});
+$('#exp').addEventListener('click',exportArea);
+$('#thumbs').addEventListener('click',async e=>{const b=e.target.closest('button[data-id]');if(!b)return;const id=b.dataset.id;shots=shots.filter(s=>s.id!==id);if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}await idb.del('shots',id).catch(()=>{});render()});
+$('#rows').addEventListener('click',async e=>{const b=e.target.closest('button[data-del]');if(!b)return;const a=b.dataset.del;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='本当に削除';return}
+for(const s of shots.filter(s=>s.area===a)){await idb.del('shots',s.id).catch(()=>{})}shots=shots.filter(s=>s.area!==a);track=track.filter(p=>p.area!==a);await idb.clear('track').catch(()=>{});for(const p of track)await idb.put('track',p);render()});
+$('#reset').addEventListener('click',()=>{$('#confirm').hidden=false});$('#no').addEventListener('click',()=>{$('#confirm').hidden=true});
+$('#yes').addEventListener('click',async()=>{$('#confirm').hidden=true;await idb.clear('shots').catch(()=>{});await idb.clear('track').catch(()=>{});urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();shots=[];track=[];render();toast('消しました')});
+window.addEventListener('beforeunload',e=>{if(cap.on){e.preventDefault();e.returnValue=''}});
+
+$('#area').value=area;$('#mode').value=ls.get('mode','dist');fillEvery();
+if(location.protocol!=='https:'&&!/^(localhost|127\.)/.test(location.hostname))$('#capNote').textContent='注意：カメラと位置情報は https のページでしか使えません。GitHub Pagesに置いて開いてください。';
+(async()=>{try{shots=(await idb.all('shots')).sort((a,b)=>a.t-b.t);track=(await idb.all('track')).sort((a,b)=>a.t-b.t)}catch(e){toast('この端末に保存できません（プライベートブラウズでは使えません）')}render()})();
+}
+</script>
+</body>
+</html>
