@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14523a">
+<title>ごみ調査 結果マップ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f3,#0d1411);--ink:light-dark(#15201a,#e6eee8);--mute:light-dark(#5d6b63,#9aaba1);--card:light-dark(#fff,#141e19);--line:light-dark(#dbe1da,#26332c);--field:#14523a;--accent:#ff5a2e;--chip:light-dark(#eef2ec,#1d2a23)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;display:flex;flex-direction:column}
+header{background:var(--field);color:#fff;padding:max(10px,env(safe-area-inset-top)) 14px 10px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+header h1{font-size:18px;margin:0;font-weight:800}
+.k{font-size:13px;opacity:.9}.k b{font-size:18px;margin:0 2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+button,select,.btn{font:inherit;font-size:15px;min-height:40px;border-radius:10px}
+.btn{display:inline-flex;align-items:center;padding:0 14px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer;border:0}
+select{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 8px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+#map{flex:1;min-height:300px}
+.legend{background:#fff;color:#15201a;padding:6px 10px;border-radius:8px;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.legend i{display:inline-block;width:120px;height:10px;border-radius:5px;background:linear-gradient(90deg,#3ccf4e,#e8e337,#ff8a1e,#e8202a);vertical-align:middle;margin:0 6px}
+.empty{position:absolute;inset:0;display:grid;place-items:center;z-index:500;pointer-events:none}
+.empty div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;max-width:340px;pointer-events:auto;box-shadow:0 4px 20px rgba(0,0,0,.15)}
+.empty ol{padding-left:1.2em;margin:8px 0 0;font-size:14px}
+.pop ul{margin:4px 0;padding-left:1.2em}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#15201a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:1000;max-width:90vw}#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header><h1>ごみ調査 結果マップ</h1><span class="k">地点 <b id="kN">0</b></span><span class="k">ごみ <b id="kT">0</b>個</span><span class="k">たばこ <b id="kB">0</b></span><span class="k">飲食容器 <b id="kF">0</b></span></header>
+<div class="bar">
+<label class="btn" for="f">結果ファイルを開く</label><input type="file" id="f">
+<select id="kind" aria-label="対象"><option value="total">全ごみ</option><option value="food13">飲食容器包装系13種類</option><option value="tobacco">たばこ</option><option value="other">たばこ以外</option></select>
+<select id="area" aria-label="エリア"><option value="">すべてのエリア</option></select>
+<select id="base" aria-label="背景地図"><option value="pale">淡色地図</option><option value="std">標準地図</option><option value="photo">航空写真</option></select>
+</div>
+<div style="position:relative;flex:1;display:flex"><div id="map" style="flex:1"></div>
+<div class="empty" id="empty"><div><b>解析結果を地図で見る</b><ol>
+<li>Claudeの「ごみ発見アプリ」の書き出し欄で「GeoJSON」を押して保存します。</li>
+<li>このページの「結果ファイルを開く」で、保存した gomi_points.geojson を選びます。</li></ol></div></div></div>
+<div id="toast" role="status"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),3500)};
+const ATT='<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>';
+const bases={pale:L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:ATT}),
+std:L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',{maxZoom:18,attribution:ATT}),
+photo:L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxZoom:18,attribution:ATT})};
+const map=L.map('map').setView([36.5,138.5],5);let base=bases.pale.addTo(map);
+const legend=L.control({position:'bottomleft'});legend.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.innerHTML='少ない<i></i>多い';return d};legend.addTo(map);
+let pts=[],routes=[],heat=null;const lay=L.layerGroup().addTo(map),routeL=L.layerGroup().addTo(map);
+const META=new Set(['time','area','total','tobacco','food13','type']);
+function val(p,k){const t=+p.total||0,b=+p.tobacco||0;return k==='other'?t-b:+p[k]||0}
+function load(j){if(!j||j.type!=='FeatureCollection'||!Array.isArray(j.features))throw new Error('GeoJSONではありません');
+pts=[];routes=[];for(const f of j.features){const g=f&&f.geometry,p=(f&&f.properties)||{};if(!g)continue;
+if(g.type==='Point'&&Array.isArray(g.coordinates)){const [lng,lat]=g.coordinates.map(Number);if(Number.isFinite(lat)&&Number.isFinite(lng))pts.push({lat,lng,p})}
+else if(g.type==='LineString'&&Array.isArray(g.coordinates))routes.push({c:g.coordinates.map(([x,y])=>[+y,+x]).filter(a=>Number.isFinite(a[0])&&Number.isFinite(a[1])),area:p.area})}
+if(!pts.length&&!routes.length)throw new Error('地点が入っていません');
+const as=[...new Set([...pts.map(x=>x.p.area),...routes.map(r=>r.area)].filter(Boolean).map(String))];
+$('#area').innerHTML='<option value="">すべてのエリア</option>'+as.map(a=>`<option>${esc(a)}</option>`).join('');
+$('#empty').hidden=true;draw(true);toast(`${pts.length}地点を読み込みました`)}
+function draw(fit){const k=$('#kind').value,a=$('#area').value;lay.clearLayers();routeL.clearLayers();if(heat){map.removeLayer(heat);heat=null}
+const ps=pts.filter(x=>!a||String(x.p.area)===a),rs=routes.filter(r=>!a||String(r.area)===a);
+rs.forEach(r=>{if(r.c.length>1)L.polyline(r.c,{color:'#14523a',weight:4,opacity:.55}).addTo(routeL)});
+const w=ps.map(x=>val(x.p,k)),mw=Math.max(1,...w);
+if(L.heatLayer&&w.some(v=>v>0))heat=L.heatLayer(ps.map((x,i)=>[x.lat,x.lng,w.at(i)]).filter(q=>q[2]>0),{radius:26,blur:20,maxZoom:18,max:mw,minOpacity:.35,gradient:{.2:'#3ccf4e',.5:'#e8e337',.75:'#ff8a1e',1:'#e8202a'}}).addTo(map);
+ps.forEach((x,i)=>{const v=w.at(i),p=x.p;const items=Object.entries(p).filter(([key,n])=>!META.has(key)&&+n>0);
+L.circleMarker([x.lat,x.lng],{radius:v?5:3,color:'#15201a',weight:1,fillColor:v?'#15201a':'#fff',fillOpacity:v?.8:.6}).bindPopup(()=>`<div class="pop"><b>${esc(p.area||'')}</b> ${p.time?esc(new Date(p.time).toLocaleString('ja-JP')):''}<div>合計 ${+p.total||0}個（たばこ ${+p.tobacco||0}、飲食容器 ${+p.food13||0}）</div><ul>${items.map(([key,n])=>`<li>${esc(key)} ${+n}</li>`).join('')||'<li>散乱ごみなし</li>'}</ul></div>`).addTo(lay)});
+const sum=key=>ps.reduce((s,x)=>s+val(x.p,key),0);$('#kN').textContent=ps.length;$('#kT').textContent=sum('total');$('#kB').textContent=sum('tobacco');$('#kF').textContent=sum('food13');
+if(fit){const all=[...ps.map(x=>[x.lat,x.lng]),...rs.flatMap(r=>r.c)];if(all.length)map.fitBounds(all,{padding:[30,30],maxZoom:18})}}
+$('#f').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+try{load(JSON.parse(await f.text()))}catch(err){toast('読み込めませんでした：'+(err.message||err))}});
+$('#kind').addEventListener('change',()=>draw(false));$('#area').addEventListener('change',()=>draw(true));
+$('#base').addEventListener('change',e=>{map.removeLayer(base);base=bases[e.target.value].addTo(map);base.bringToBack()});
+}
+</script>
+</body>
+</html>
