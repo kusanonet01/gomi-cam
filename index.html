@@ -10,6 +10,7 @@
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f6f7f3,#0d1411);--ink:light-dark(#15201a,#e6eee8);--mute:light-dark(#5d6b63,#9aaba1);--card:light-dark(#fff,#141e19);--line:light-dark(#dbe1da,#26332c);--field:#14523a;--accent:#ff5a2e;--chip:light-dark(#eef2ec,#1d2a23)}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
 h1{font-size:clamp(26px,6vw,40px);line-height:1.1;margin:0 0 6px;font-weight:800}h2{font-size:20px;margin:0 0 8px}
 .band{padding:clamp(18px,4vw,40px) max(5vw,14px)}.wrap{max-width:760px;margin:0 auto}
@@ -36,7 +37,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px;borde
 .thumbs button{position:absolute;right:4px;top:4px;min-height:30px;width:30px;padding:0;border-radius:99px;background:rgba(0,0,0,.6);font-size:16px}
 .thumbs .ng{position:absolute;left:4px;bottom:4px;background:#c0392b;color:#fff;font-size:11px;border-radius:6px;padding:0 5px}
 .banner{background:#fff3c4;color:#4a3b00;padding:10px 14px;border-radius:10px;margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#15201a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:1000}#toast.on{opacity:1}
+.flow{display:grid;gap:12px;margin-top:8px}.st{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}.st>b{width:36px;height:36px;border-radius:99px;background:var(--chip);display:grid;place-items:center;font-size:18px}.st.now{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.st.now>b{background:var(--accent);color:#fff}.st.ok>b{background:var(--field);color:#fff}.lbtn{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:10px;background:var(--field);color:#fff;font-weight:600;text-decoration:none}.st.now .lbtn{background:var(--accent)}#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#15201a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:1000}#toast.on{opacity:1}
 </style>
 </head>
 <body>
@@ -66,10 +67,22 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px;borde
 <details style="margin-top:12px"><summary>写真を確認・削除する</summary><div class="thumbs" id="thumbs"></div></details>
 </div></section>
 
-<section class="band" style="border:0"><div class="wrap">
+<section class="band"><div class="wrap">
+<h2>このアプリを配る</h2>
+<p class="note" style="margin-top:0">調査員にこのQRコードをスマホのカメラで読み取ってもらうと、同じアプリが開きます。スクリーンショットを撮って印刷や配布にも使えます。</p>
+<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:12px">
+<div id="qr" style="background:#fff;padding:12px;border-radius:12px;width:200px;height:200px"></div>
+<div style="flex:1;min-width:200px"><div id="qrUrl" style="font-size:14px;word-break:break-all"></div><button class="ghost" id="copyUrl" style="margin-top:8px">URLをコピー</button></div>
+</div></div></section>
+
+<section class="band" id="ana" style="border:0"><div class="wrap">
 <h2>Claudeで解析する</h2>
-<p class="note" style="margin-top:0">エリアを選んで調査ファイルを保存し、Claudeの「ごみ発見アプリ」の「調査ファイルを取り込む」から読み込みます。1ファイル100枚程度までがおすすめです。</p>
-<div class="ctl" style="margin-top:12px"><label class="field">エリア <select id="eArea"></select></label><button id="exp">調査ファイルを保存</button></div>
+<div class="flow">
+<div class="st" id="st1"><b>1</b><div><div class="ctl"><label class="field">エリア <select id="eArea"></select></label><button id="exp">調査ファイルを保存</button></div>
+<p class="note">共有メニューが出たら「"ファイル"に保存」を選びます。1ファイル100枚程度までがおすすめです。</p></div></div>
+<div class="st" id="st2"><b>2</b><div><a class="lbtn" id="openAna" href="https://claude.ai/artifact/96N3d43N2mQFyDv7WYCQij" target="_blank" rel="noopener">解析アプリを開く</a>
+<p class="note">開いたら「調査ファイルを取り込む」で保存したファイルを選び、「AI解析を開始」を押します。Claudeへのログインが必要です。</p></div></div>
+</div>
 <div class="ctl" style="margin-top:16px"><button class="ghost" id="reset">撮影データを全部消す</button></div>
 <div id="confirm" class="banner" hidden>この端末の写真とルートをすべて消します。元に戻せません。<button class="alt" id="yes">消す</button><button class="ghost" id="no">やめる</button></div>
 <p class="note">データはこの端末のブラウザ内だけに保存され、どこにも送信されません。背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></p>
@@ -77,6 +90,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px;borde
 <div id="toast" role="status"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -101,7 +115,8 @@ cap.watch=navigator.geolocation.watchPosition(onPos,e=>{const g=$('#oG');g.textC
 try{cap.wake=await navigator.wakeLock.request('screen')}catch(e){}
 if($('#mode').value==='time')cap.timer=setInterval(()=>shoot(),+$('#every').value*1000);upd()}
 function stop(){cap.on=false;if(cap.stream)cap.stream.getTracks().forEach(t=>t.stop());cap.stream=null;if(cap.watch!=null)navigator.geolocation.clearWatch(cap.watch);clearInterval(cap.timer);try{cap.wake&&cap.wake.release()}catch(e){}
-$('#vid').srcObject=null;$('#idle').hidden=false;$('#idle').textContent=`${cap.n}枚撮影、${Math.round(cap.dist)}m 歩きました。下の「調査ファイルを保存」へ進んでください。`;$('#ov').hidden=true;$('#go').textContent='撮影開始';$('#go').classList.add('alt');render()}
+$('#vid').srcObject=null;$('#idle').hidden=false;$('#idle').textContent=`${cap.n}枚撮影、${Math.round(cap.dist)}m 歩きました。続けて下の「Claudeで解析する」へ進んでください。`;$('#ov').hidden=true;$('#go').textContent='撮影開始';$('#go').classList.add('alt');render();if(cap.n){$('#eArea').value=area;step(1);setTimeout(()=>$('#ana').scrollIntoView({behavior:'smooth'}),400)}}
+function step(n){$('#st1').className='st'+(n===1?' now':n>1?' ok':'');$('#st2').className='st'+(n===2?' now':'')}
 function upd(){$('#oN').textContent=cap.n+'枚';$('#oD').textContent=Math.round(cap.dist)+'m'}
 function onPos(p){const pt={t:p.timestamp||Date.now(),lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)};cap.pos=pt;
 const g=$('#oG');g.textContent=`GPS ±${pt.acc}m`;g.className=pt.acc>30?'bad':'';if(pt.acc>40)return;
@@ -134,7 +149,8 @@ try{const recs=[];for(const s of ss)recs.push({id:s.id,t:s.t,lat:s.lat,lng:s.lng
 const data=JSON.stringify({format:'gomi-survey',v:1,exported:new Date().toISOString(),area:a,records:recs,track:track.filter(p=>p.area===a)});
 const d=new Date(),name=`gomi_${a.replace(/[\\/:*?"<>|\s]/g,'_')}_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
 const file=new File([data],name,{type:'application/json'});
-if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});toast('共有メニューで「"ファイル"に保存」を選んでください')}catch(e){if(e.name!=='AbortError')dl(file)}}else dl(file)}
+let ok=false;if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});ok=true}catch(e){if(e.name!=='AbortError'){dl(file);ok=true}}}else{dl(file);ok=true}
+if(ok){step(2);toast('保存できたら「解析アプリを開く」を押してください');$('#st2').scrollIntoView({behavior:'smooth',block:'center'})}}
 finally{$('#exp').disabled=false;$('#exp').textContent='調査ファイルを保存'}}
 function dl(file){const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);toast('保存しました（「ファイル」アプリのダウンロードに入ります）')}
 
@@ -150,6 +166,9 @@ $('#reset').addEventListener('click',()=>{$('#confirm').hidden=false});$('#no').
 $('#yes').addEventListener('click',async()=>{$('#confirm').hidden=true;await idb.clear('shots').catch(()=>{});await idb.clear('track').catch(()=>{});urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();shots=[];track=[];render();toast('消しました')});
 window.addEventListener('beforeunload',e=>{if(cap.on){e.preventDefault();e.returnValue=''}});
 
+const appUrl=location.origin+location.pathname;$('#qrUrl').textContent=appUrl;
+if(window.qrcode&&/^https?:/.test(location.protocol)){try{const q=qrcode(0,'M');q.addData(appUrl);q.make();$('#qr').innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true})}catch(e){}}else $('#qr').innerHTML='<p class="note" style="color:#555">GitHub Pagesで開くとQRコードが表示されます</p>';
+$('#copyUrl').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(appUrl);toast('URLをコピーしました')}catch(e){toast(appUrl)}});
 $('#area').value=area;$('#mode').value=ls.get('mode','dist');fillEvery();
 if(location.protocol!=='https:'&&!/^(localhost|127\.)/.test(location.hostname))$('#capNote').textContent='注意：カメラと位置情報は https のページでしか使えません。GitHub Pagesに置いて開いてください。';
 (async()=>{try{shots=(await idb.all('shots')).sort((a,b)=>a.t-b.t);track=(await idb.all('track')).sort((a,b)=>a.t-b.t)}catch(e){toast('この端末に保存できません（プライベートブラウズでは使えません）')}render()})();
