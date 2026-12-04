@@ -64,6 +64,10 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px;borde
 <h2>撮影したもの</h2>
 <table><thead><tr><th>エリア</th><th class="n">写真</th><th class="n">位置なし</th><th class="n">距離</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <div id="lmap"></div>
+<div class="ctl" id="result" style="margin-top:10px"><label class="btn" for="fRes" style="display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer">解析結果を地図に重ねる</label><input type="file" id="fRes">
+<select id="rKind" aria-label="対象" hidden><option value="total">全ごみ</option><option value="food13">飲食容器包装系13種類</option><option value="tobacco">たばこ</option><option value="other">たばこ以外</option></select>
+<button class="ghost" id="rClear" hidden>重ねるのをやめる</button></div>
+<p class="note" id="rNote">ごみ発見アプリ（Claude）の「① 結果ファイルを保存」で保存した gomi_points.geojson を選ぶと、ごみの多い場所が赤く表示されます。</p>
 <details style="margin-top:12px"><summary>写真を確認・削除する</summary><div class="thumbs" id="thumbs"></div></details>
 </div></section>
 
@@ -91,6 +95,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px;borde
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -141,7 +146,23 @@ if(window.L){if(!map){map=L.map('lmap').setView([35.6595,139.7005],16);L.tileLay
 lay.clearLayers();let seg=[];const segs=[];track.forEach((p,i)=>{if(i&&hav(track[i-1],p)>200){segs.push(seg);seg=[]}seg.push([p.lat,p.lng])});segs.push(seg);
 segs.filter(s=>s.length>1).forEach(s=>L.polyline(s,{color:'#14523a',weight:4,opacity:.5}).addTo(lay));
 shots.filter(s=>s.lat!=null).forEach(s=>L.circleMarker([s.lat,s.lng],{radius:4,color:'#ff5a2e',weight:1,fillOpacity:.8}).addTo(lay));
-const all=[...track.map(p=>[p.lat,p.lng]),...shots.filter(s=>s.lat!=null).map(s=>[s.lat,s.lng])];if(all.length)map.fitBounds(all,{padding:[24,24],maxZoom:18})}}
+if(res)drawRes();else{const all=[...track.map(p=>[p.lat,p.lng]),...shots.filter(s=>s.lat!=null).map(s=>[s.lat,s.lng])];if(all.length)map.fitBounds(all,{padding:[24,24],maxZoom:18})}}}
+let res=null,heat=null,resL=null;
+const RMETA=new Set(['time','area','total','tobacco','food13','type']);
+const rval=(p,k)=>k==='other'?(+p.total||0)-(+p.tobacco||0):(+p[k]||0);
+function drawRes(){if(!map||!res)return;if(!resL)resL=L.layerGroup().addTo(map);resL.clearLayers();if(heat){map.removeLayer(heat);heat=null}
+const k=$('#rKind').value,ps=res.pts,w=ps.map(x=>rval(x.p,k)),mw=Math.max(1,...w);
+res.routes.forEach(c=>{if(c.length>1)L.polyline(c,{color:'#14523a',weight:4,opacity:.5}).addTo(resL)});
+if(L.heatLayer&&w.some(v=>v>0))heat=L.heatLayer(ps.map((x,i)=>[x.lat,x.lng,w.at(i)]).filter(q=>q[2]>0),{radius:26,blur:20,maxZoom:18,max:mw,minOpacity:.35,gradient:{.2:'#3ccf4e',.5:'#e8e337',.75:'#ff8a1e',1:'#e8202a'}}).addTo(map);
+ps.forEach((x,i)=>{const v=w.at(i),p=x.p,items=Object.entries(p).filter(([key,n])=>!RMETA.has(key)&&+n>0);
+L.circleMarker([x.lat,x.lng],{radius:v?5:3,color:'#15201a',weight:1,fillColor:v?'#15201a':'#fff',fillOpacity:v?.8:.6}).bindPopup(()=>`<b>${esc(p.area||'')}</b><div>合計 ${+p.total||0}個（たばこ ${+p.tobacco||0}、飲食容器 ${+p.food13||0}）</div><ul style="margin:4px 0;padding-left:1.2em">${items.map(([key,n])=>`<li>${esc(key)} ${+n}</li>`).join('')||'<li>散乱ごみなし</li>'}</ul>`).addTo(resL)});
+const tot=ps.reduce((s,x)=>s+(+x.p.total||0),0);$('#rNote').textContent=`解析結果：${ps.length}地点、ごみ ${tot}個（たばこ ${ps.reduce((s,x)=>s+(+x.p.tobacco||0),0)}、飲食容器 ${ps.reduce((s,x)=>s+(+x.p.food13||0),0)}）。赤いほどごみが多い場所です。点をタップすると内訳が出ます。`;
+const all=[...ps.map(x=>[x.lat,x.lng]),...res.routes.flat()];if(all.length)map.fitBounds(all,{padding:[24,24],maxZoom:18})}
+function loadRes(j){if(!j||j.type!=='FeatureCollection'||!Array.isArray(j.features))throw new Error('結果ファイル（.geojson）ではありません');
+const pts=[],routes=[];for(const f of j.features){const g=f&&f.geometry,p=(f&&f.properties)||{};if(!g)continue;
+if(g.type==='Point'&&Array.isArray(g.coordinates)){const lng=+g.coordinates.at(0),lat=+g.coordinates.at(1);if(Number.isFinite(lat)&&Number.isFinite(lng))pts.push({lat,lng,p})}
+else if(g.type==='LineString'&&Array.isArray(g.coordinates))routes.push(g.coordinates.map(c=>[+c.at(1),+c.at(0)]).filter(a=>Number.isFinite(a.at(0))&&Number.isFinite(a.at(1))))}
+if(!pts.length)throw new Error('地点が入っていません');res={pts,routes};$('#rKind').hidden=false;$('#rClear').hidden=false;drawRes();$('#lmap').scrollIntoView({behavior:'smooth',block:'center'})}
 
 const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
 async function exportArea(){const a=$('#eArea').value,ss=shots.filter(s=>s.area===a);if(!ss.length)return;$('#exp').disabled=true;$('#exp').textContent='作成中…';
@@ -169,6 +190,9 @@ window.addEventListener('beforeunload',e=>{if(cap.on){e.preventDefault();e.retur
 const appUrl=location.origin+location.pathname;$('#qrUrl').textContent=appUrl;
 if(window.qrcode&&/^https?:/.test(location.protocol)){try{const q=qrcode(0,'M');q.addData(appUrl);q.make();$('#qr').innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true})}catch(e){}}else $('#qr').innerHTML='<p class="note" style="color:#555">GitHub Pagesで開くとQRコードが表示されます</p>';
 $('#copyUrl').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(appUrl);toast('URLをコピーしました')}catch(e){toast(appUrl)}});
+$('#fRes').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{loadRes(JSON.parse(await f.text()));toast('解析結果を地図に重ねました')}catch(err){toast('読み込めませんでした：'+(err.message||err))}});
+$('#rKind').addEventListener('change',drawRes);
+$('#rClear').addEventListener('click',()=>{res=null;if(resL)resL.clearLayers();if(heat){map.removeLayer(heat);heat=null}$('#rKind').hidden=true;$('#rClear').hidden=true;$('#rNote').textContent='ごみ発見アプリ（Claude）の「① 結果ファイルを保存」で保存した gomi_points.geojson を選ぶと、ごみの多い場所が赤く表示されます。';render()});
 $('#area').value=area;$('#mode').value=ls.get('mode','dist');fillEvery();
 if(location.protocol!=='https:'&&!/^(localhost|127\.)/.test(location.hostname))$('#capNote').textContent='注意：カメラと位置情報は https のページでしか使えません。GitHub Pagesに置いて開いてください。';
 (async()=>{try{shots=(await idb.all('shots')).sort((a,b)=>a.t-b.t);track=(await idb.all('track')).sort((a,b)=>a.t-b.t)}catch(e){toast('この端末に保存できません（プライベートブラウズでは使えません）')}render()})();
