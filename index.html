@@ -165,9 +165,18 @@ else if(g.type==='LineString'&&Array.isArray(g.coordinates))routes.push(g.coordi
 if(!pts.length)throw new Error('地点が入っていません');res={pts,routes};$('#rKind').hidden=false;$('#rClear').hidden=false;drawRes();$('#lmap').scrollIntoView({behavior:'smooth',block:'center'})}
 
 const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+const lon2x=(lng,z)=>(lng+180)/360*256*2**z;
+const lat2y=(lat,z)=>{const q=Math.sin(lat*Math.PI/180);return (0.5-Math.log((1+q)/(1-q))/(4*Math.PI))*256*2**z};
+async function makeBasemap(pts){try{if(!pts.length)return null;let n=-90,sLat=90,e=-180,w=180;for(const p of pts){n=Math.max(n,p.lat);sLat=Math.min(sLat,p.lat);e=Math.max(e,p.lng);w=Math.min(w,p.lng)}
+const pd=0.0008;n+=pd;sLat-=pd;e+=pd/Math.cos(n*Math.PI/180);w-=pd/Math.cos(n*Math.PI/180);
+let z=18,x0,x1,y0,y1;for(;z>=12;z--){x0=Math.floor(lon2x(w,z)/256);x1=Math.floor(lon2x(e,z)/256);y0=Math.floor(lat2y(n,z)/256);y1=Math.floor(lat2y(sLat,z)/256);if((x1-x0+1)*(y1-y0+1)<=36)break}
+const c=document.createElement('canvas');c.width=(x1-x0+1)*256;c.height=(y1-y0+1)*256;const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);let ok=0;
+const jobs=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)jobs.push((async()=>{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),12000);try{const r=await fetch(`https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${x}/${y}.png`,{signal:ctl.signal});if(!r.ok)return;const bm=await createImageBitmap(await r.blob());g.drawImage(bm,(x-x0)*256,(y-y0)*256);ok++}catch(err){}finally{clearTimeout(tm)}})());
+await Promise.all(jobs);if(!ok)return null;return {z,px:x0*256,py:y0*256,w:c.width,h:c.height,img:c.toDataURL('image/jpeg',0.72),attr:'地理院タイル'}}catch(err){return null}}
 async function exportArea(){const a=$('#eArea').value,ss=shots.filter(s=>s.area===a);if(!ss.length)return;$('#exp').disabled=true;$('#exp').textContent='作成中…';
 try{const recs=[];for(const s of ss)recs.push({id:s.id,t:s.t,lat:s.lat,lng:s.lng,acc:s.acc,area:s.area,img:await b64(s.blob)});
-const data=JSON.stringify({format:'gomi-survey',v:1,exported:new Date().toISOString(),area:a,records:recs,track:track.filter(p=>p.area===a)});
+$('#exp').textContent='背景地図を準備中…';const tr=track.filter(p=>p.area===a);const basemap=await makeBasemap([...tr,...ss.filter(x=>x.lat!=null)]);
+const data=JSON.stringify({format:'gomi-survey',v:2,exported:new Date().toISOString(),area:a,records:recs,track:tr,basemap});if(!basemap)toast('背景地図を取得できませんでした（地図なしで保存します）');
 const d=new Date(),name=`gomi_${a.replace(/[\\/:*?"<>|\s]/g,'_')}_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
 const file=new File([data],name,{type:'application/json'});
 let ok=false;if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});ok=true}catch(e){if(e.name!=='AbortError'){dl(file);ok=true}}}else{dl(file);ok=true}
